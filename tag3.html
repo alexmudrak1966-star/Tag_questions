@@ -6264,10 +6264,11 @@ function DownTime(){
 </div>
 
 <script>
+
 const GOOGLE_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbxdelhrluEgiErhOC9OTyGvlMDcjJbQi4Zz89kp2R9rmnTlvOQROvV9YYEh-I1dhYG3/exec';
 
 const originalCheckAnswers = window.CheckAnswers;
-let isSubmitted = false; // Захист від повторної відправки
+let isSubmitted = false;
 
 window.CheckAnswers = function() {
   const nameInput = document.getElementById('StudentName').value.trim();
@@ -6278,29 +6279,44 @@ window.CheckAnswers = function() {
     return;
   }
 
-  // 1. Збираємо відповіді ДО того, як Hot Potatoes змінить випадаючі списки
+  // Збираємо відповіді УСІМА можливими способами (і через списки select, і напряму з JsonEx)
   let answers = [];
-  let i = 0;
-  while (document.getElementById('R_' + i) !== null) {
-    const selectEl = document.getElementById('R_' + i);
-    const questionEl = document.getElementById('L_' + i);
-    
-    let selectedText = selectEl.options[selectEl.selectedIndex].text.trim();
-    if (selectedText === '???') {
-      selectedText = '-';
+  const allSelects = document.querySelectorAll('select');
+
+  if (allSelects.length > 0) {
+    allSelects.forEach((selectEl) => {
+      let txt = '-';
+      if (selectEl.selectedIndex >= 0 && selectEl.options[selectEl.selectedIndex]) {
+        txt = selectEl.options[selectEl.selectedIndex].text.trim();
+        if (txt === '???' || txt === '') txt = '-';
+      }
+      answers.push(txt);
+    });
+  } else if (typeof JsonEx !== 'undefined' && Array.isArray(JsonEx.L)) {
+    // Резервний спосіб: беремо дані напряму з об'єкта Hot Potatoes
+    for (let i = 0; i < JsonEx.L.length; i++) {
+      let chosenVal = JsonEx.L[i].Chosen;
+      let txt = '-';
+      if (chosenVal !== undefined && chosenVal != -1 && Array.isArray(JsonEx.R)) {
+        let found = JsonEx.R.find(item => item.OrigPos == chosenVal || item.Id == chosenVal);
+        if (found && found.Text) {
+          txt = found.Text.replace(/<[^>]*>/g, '').trim();
+        }
+      }
+      answers.push(txt);
     }
-    
-    // Формуємо рядок вигляду: "1. I am right, ... ? -> aren't I" (або просто selectedText)
-    answers.push((i + 1) + ') ' + selectedText);
-    i++;
   }
 
-  // 2. Запускаємо стандартну перевірку Hot Potatoes (рахується Score)
+  // Якщо раптом обидва способи нічого не знайшли — запишемо діагностику в 5-й стовпець
+  if (answers.length === 0) {
+    answers.push('Не знайдено списків (selects: ' + allSelects.length + ')');
+  }
+
+  // Запускаємо стандартну перевірку Hot Potatoes
   if (typeof originalCheckAnswers === 'function') {
     originalCheckAnswers();
   }
 
-  // 3. Якщо вже відправляли — зупиняємося (не дублюємо рядок у таблиці)
   if (isSubmitted) {
     return;
   }
@@ -6308,7 +6324,6 @@ window.CheckAnswers = function() {
 
   let finalScore = (typeof Score !== 'undefined') ? Score + '%' : 'Не визначено';
 
-  // 4. Відправляємо дані в Google Таблицю
   fetch(GOOGLE_SCRIPT_URL, {
     method: 'POST',
     mode: 'no-cors',
@@ -6321,10 +6336,10 @@ window.CheckAnswers = function() {
     })
   })
   .then(() => {
-    console.log('Результати успішно відправлено!');
+    console.log('Результати відправлено:', answers);
   })
   .catch(err => {
-    isSubmitted = false; // Якщо стався збій мережі, дозволяємо спробувати ще раз
+    isSubmitted = false;
     console.error('Помилка відправки:', err);
   });
 };
