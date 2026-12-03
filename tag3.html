@@ -2,7 +2,7 @@
 <html lang="en" translate="no">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-wi отdth, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="google" content="notranslate">
 <title>
 tag3
@@ -6267,6 +6267,7 @@ function DownTime(){
 const GOOGLE_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbzTADRrin0-ehKz2tQaBusZVRT9trxZnCvA93k426lf5Xm-4nYEQYSJhcsEuf5rX3WO/exec';
 
 const originalCheckAnswers = window.CheckAnswers;
+let isSubmitted = false; // Захист від повторної відправки
 
 window.CheckAnswers = function() {
   const nameInput = document.getElementById('StudentName').value.trim();
@@ -6277,29 +6278,37 @@ window.CheckAnswers = function() {
     return;
   }
 
-  // Запускаємо стандартну перевірку Hot Potatoes
-  if (typeof originalCheckAnswers === 'function') {
-    originalCheckAnswers();
-  }
-
-  // Збираємо вибраний ТЕКСТ відповідей зі списків R_0, R_1, ..., R_64
+  // 1. Збираємо відповіді ДО того, як Hot Potatoes змінить випадаючі списки
   let answers = [];
   let i = 0;
   while (document.getElementById('R_' + i) !== null) {
     const selectEl = document.getElementById('R_' + i);
-    // Отримуємо текст вибраного пункту (або прочерк, якщо залишилось "???")
+    const questionEl = document.getElementById('L_' + i);
+    
     let selectedText = selectEl.options[selectEl.selectedIndex].text.trim();
     if (selectedText === '???') {
       selectedText = '-';
     }
-    answers.push(selectedText);
+    
+    // Формуємо рядок вигляду: "1. I am right, ... ? -> aren't I" (або просто selectedText)
+    answers.push((i + 1) + ') ' + selectedText);
     i++;
   }
 
-  // Отримуємо результат у відсотках
+  // 2. Запускаємо стандартну перевірку Hot Potatoes (рахується Score)
+  if (typeof originalCheckAnswers === 'function') {
+    originalCheckAnswers();
+  }
+
+  // 3. Якщо вже відправляли — зупиняємося (не дублюємо рядок у таблиці)
+  if (isSubmitted) {
+    return;
+  }
+  isSubmitted = true;
+
   let finalScore = (typeof Score !== 'undefined') ? Score + '%' : 'Не визначено';
 
-  // Відправляємо дані в Google Таблицю
+  // 4. Відправляємо дані в Google Таблицю
   fetch(GOOGLE_SCRIPT_URL, {
     method: 'POST',
     mode: 'no-cors',
@@ -6312,9 +6321,12 @@ window.CheckAnswers = function() {
     })
   })
   .then(() => {
-    console.log('Результати успішно відправлено вчителю!');
+    console.log('Результати успішно відправлено!');
   })
-  .catch(err => console.error('Помилка відправки:', err));
+  .catch(err => {
+    isSubmitted = false; // Якщо стався збій мережі, дозволяємо спробувати ще раз
+    console.error('Помилка відправки:', err);
+  });
 };
 </script>
 </body>
